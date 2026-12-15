@@ -24,8 +24,13 @@
   button:disabled { opacity:.55; cursor:default; }
   #log { margin-top:18px; font-size:13px; line-height:1.9; display:none; }
   #log .ok { color:var(--ok); } #log .err { color:var(--err); } #log .info { color:var(--muted); }
-  .result { margin-top:16px; padding:14px; border-radius:11px; background:#0d1426; border:1px dashed var(--line); display:none; }
-  .result a { color:var(--acc); direction:ltr; display:inline-block; }
+  .result { margin-top:16px; padding:16px; border-radius:12px; background:#0d1426; border:1px solid #1f5a45; display:none; }
+  .result .lbl { color:var(--muted); font-size:12px; margin-bottom:6px; }
+  .bigurl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .bigurl a { color:#7fb2ff; font-weight:700; font-size:16px; direction:ltr; word-break:break-all; }
+  .bigurl button { width:auto; margin:0; padding:6px 14px; font-size:12px; background:#1e2b4a; }
+  .adminlink { margin-top:12px; font-size:13px; }
+  .adminlink a { color:var(--acc); direction:ltr; }
   .hint { margin-top:14px; font-size:12px; color:var(--muted); line-height:1.8; }
   code { background:#0d1426; padding:1px 6px; border-radius:6px; font-size:12px; }
 </style>
@@ -38,14 +43,14 @@
     <label for="acc">آیدی اکانت کلادفلر</label>
     <input id="acc" placeholder="2c7de098…" autocomplete="off" spellcheck="false">
     <label for="tok">توکن API کلادفلر</label>
-    <input id="tok" type="text" placeholder="cfk_… / توکن API" autocomplete="off" spellcheck="false">
+    <input id="tok" type="text" placeholder="توکن API" autocomplete="off" spellcheck="false">
     <label for="pw">رمز پنل (متغیر ADMIN)</label>
     <input id="pw" type="text" placeholder="رمز ورود پنل مدیریت" autocomplete="off">
     <button id="go">دیپلوی</button>
     <div id="log"></div>
     <div class="result" id="res"></div>
     <div class="hint">
-      توکن باید مجوز <code>Cloudflare Pages: Edit</code> و <code>Workers KV: Edit</code> داشته باشد.
+      توکن باید مجوزهای <code>Cloudflare Pages: Edit</code> و <code>Workers KV Storage: Edit</code> داشته باشد.
       اطلاعات فقط در همین مرورگر استفاده می‌شود.
     </div>
   </div>
@@ -56,10 +61,16 @@ const $ = (id) => document.getElementById(id);
 const log = (msg, cls) => { const l = $('log'); l.style.display = 'block'; const d = document.createElement('div'); d.className = cls || 'info'; d.textContent = msg; l.appendChild(d); };
 let TOKEN = '';
 
+function raw(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.json !== undefined) headers['Content-Type'] = 'application/json';
+  return fetch(RELAY + '/proxy' + path, {
+    method: opts.method || 'GET', headers,
+    body: opts.body ?? (opts.json !== undefined ? JSON.stringify(opts.json) : undefined)
+  });
+}
 async function api(path, opts = {}) {
-  const headers = { 'Authorization': 'Bearer ' + TOKEN, ...(opts.headers || {}) };
-  if (opts.json !== undefined) { headers['Content-Type'] = 'application/json'; }
-  const res = await fetch(RELAY + '/proxy' + path, { method: opts.method || 'GET', headers, body: opts.body ?? (opts.json !== undefined ? JSON.stringify(opts.json) : undefined) });
+  const res = await raw(path, { ...opts, headers: { 'Authorization': 'Bearer ' + TOKEN, ...(opts.headers || {}) } });
   let j = null;
   try { j = await res.json(); } catch (e) {}
   if (!res.ok || (j && j.success === false)) {
@@ -99,7 +110,11 @@ function md5(bytes) {
   odv.setUint32(0, a0, true); odv.setUint32(4, b0, true); odv.setUint32(8, c0, true); odv.setUint32(12, d0, true);
   return [...out].map(b => b.toString(16).padStart(2, '0')).join('');
 }
-
+function toBase64(bytes) {
+  let bin = ''; const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
 async function ensureKV(acc) {
   const list = await api(`/accounts/${acc}/storage/kv/namespaces?per_page=100`);
   const found = (list || []).find(n => n.title === 'edgetunnel-kv');
@@ -121,7 +136,7 @@ async function deploy() {
 
     log('آماده‌سازی KV namespace…');
     const kvId = await ensureKV(acc);
-    log('KV آماده است (' + kvId + ') ✔', 'ok');
+    log('KV آماده است ✔', 'ok');
 
     const name = 'edt-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     log('ساخت پروژهٔ ' + name + '…');
@@ -136,17 +151,31 @@ async function deploy() {
 
     log('خواندن اسکریپت worker…');
     const base = location.pathname.replace(/\/admin(\/.*)?$/, '');
-    const workerUrl = base + '/_worker.js';
-    const wres = await fetch(workerUrl);
+    const wres = await fetch(base + '/_worker.js');
     if (!wres.ok) throw new Error('دریافت _worker.js ناموفق بود (HTTP ' + wres.status + ')');
     const bytes = new Uint8Array(await wres.arrayBuffer());
     if (bytes.length < 100000) throw new Error('فایل _worker.js ناقص است (' + bytes.length + ' بایت)');
     const hash = md5(bytes);
-    log('بسته‌بندی و آپلود (' + (bytes.length / 1048576).toFixed(1) + ' MB)…');
-    const fd = new FormData();
-    fd.append('manifest', JSON.stringify({ '/_worker.js': hash }));
-    fd.append(hash, new Blob([bytes], { type: 'application/javascript' }), hash);
-    const dep = await api(`/accounts/${acc}/pages/projects/${name}/deployments`, { method: 'POST', body: fd });
+    log('آپلود فایل (' + (bytes.length / 1048576).toFixed(1) + ' MB)…');
+
+    const jwt = (await api(`/accounts/${acc}/pages/projects/${name}/upload-token`)).jwt;
+    const ah = { 'Authorization': 'Bearer ' + jwt, 'Content-Type': 'application/json' };
+    const missing = await (await raw(`/pages/assets/check-missing`, { method: 'POST', headers: ah, body: JSON.stringify({ hashes: [hash] }) })).json();
+    if ((missing.result || []).includes(hash)) {
+      await raw(`/pages/assets/upload`, { method: 'POST', headers: ah, body: JSON.stringify([{ key: hash, value: toBase64(bytes), metadata: { contentType: 'application/javascript' }, base64: true }]) });
+    }
+    await raw(`/pages/assets/upsert-hashes`, { method: 'POST', headers: ah, body: JSON.stringify({ hashes: [hash] }) });
+    log('فایل آپلود شد ✔', 'ok');
+
+    log('ارسال دیپلوی…');
+    const inner = new FormData();
+    inner.append('metadata', JSON.stringify({ main_module: 'index.js' }));
+    inner.append('index.js', new File([bytes], 'index.js', { type: 'application/javascript+module' }));
+    const bundle = await new Response(inner).blob();
+    const outer = new FormData();
+    outer.append('manifest', JSON.stringify({ '/_worker.js': hash }));
+    outer.append('_worker.bundle', bundle, '_worker.bundle');
+    const dep = await api(`/accounts/${acc}/pages/projects/${name}/deployments`, { method: 'POST', body: outer });
     log('دیپلوی ارسال شد ✔', 'ok');
 
     let stage = null;
@@ -159,11 +188,19 @@ async function deploy() {
     if (stage !== 'success') throw new Error('دیپلوی ناموفق بود (وضعیت: ' + stage + ')');
     const site = 'https://' + proj.subdomain;
     log('دیپلوی با موفقیت کامل شد 🎉', 'ok');
+
     const res = $('res'); res.style.display = 'block';
-    res.innerHTML = `<div>آدرس سایت: <a href="${site}" target="_blank">${site}</a></div>
-      <div style="margin-top:8px">پنل مدیریت: <a href="${site}/login" target="_blank">${site}/login</a></div>`;
+    res.innerHTML = `<div class="lbl">آدرس Cloudflare Pages:</div>
+      <div class="bigurl"><a href="${site}" target="_blank">${site}</a><button id="copy">کپی</button></div>
+      <div class="adminlink">پنل مدیریت: <a href="${site}/login" target="_blank">${site}/login</a></div>`;
+    const copy = $('copy');
+    if (copy) copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(site); copy.textContent = 'کپی شد ✔'; }
+      catch (e) { copy.textContent = 'کپی نشد'; }
+      setTimeout(() => copy.textContent = 'کپی', 2000);
+    };
   } catch (e) {
-    if (e.code === 8000119) log('کلادفلر پروژه را مسدود کرده است (abuse block). با نام پروژهٔ دیگر دوباره تلاش کنید یا به abusereply@cloudflare.com پیام دهید.', 'err');
+    if (e.code === 8000119) log('کلادفلر پروژه را مسدود کرده است (abuse block). دوباره تلاش کنید یا به abusereply@cloudflare.com پیام دهید.', 'err');
     else log('خطا: ' + e.message, 'err');
   } finally { btn.disabled = false; }
 }
