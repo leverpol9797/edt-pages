@@ -135,7 +135,12 @@ async function deploy() {
     log('تنظیمات اعمال شد ✔', 'ok');
 
     log('خواندن اسکریپت worker…');
-    const bytes = new Uint8Array(await (await fetch('../_worker.js')).arrayBuffer());
+    const base = location.pathname.replace(/\/admin(\/.*)?$/, '');
+    const workerUrl = base + '/_worker.js';
+    const wres = await fetch(workerUrl);
+    if (!wres.ok) throw new Error('دریافت _worker.js ناموفق بود (HTTP ' + wres.status + ')');
+    const bytes = new Uint8Array(await wres.arrayBuffer());
+    if (bytes.length < 100000) throw new Error('فایل _worker.js ناقص است (' + bytes.length + ' بایت)');
     const hash = md5(bytes);
     log('بسته‌بندی و آپلود (' + (bytes.length / 1048576).toFixed(1) + ' MB)…');
     const fd = new FormData();
