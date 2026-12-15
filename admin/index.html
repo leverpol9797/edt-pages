@@ -31,6 +31,16 @@
   .bigurl button { width:auto; margin:0; padding:6px 14px; font-size:12px; background:#1e2b4a; }
   .adminlink { margin-top:12px; font-size:13px; }
   .adminlink a { color:var(--acc); direction:ltr; }
+  .lblrow { display:flex; align-items:center; gap:8px; margin:14px 0 6px; }
+  .lblrow label { margin:0; }
+  .help { width:22px; height:22px; flex:none; margin:0; padding:0; border-radius:50%; background:#1e2b4a;
+          border:1px solid var(--line); color:var(--muted); font-size:12px; font-weight:700; line-height:1; cursor:pointer; }
+  .help:hover { color:var(--txt); border-color:var(--acc); }
+  .pop { display:none; margin:8px 0 2px; padding:10px 12px; background:#0d1426; border:1px solid var(--line);
+         border-radius:10px; font-size:12px; line-height:1.9; color:var(--muted); }
+  .pop.open { display:block; }
+  .pop b { color:var(--txt); }
+  .pop ol { margin:6px 0 0; padding-right:18px; }
   .hint { margin-top:14px; font-size:12px; color:var(--muted); line-height:1.8; }
   code { background:#0d1426; padding:1px 6px; border-radius:6px; font-size:12px; }
 </style>
@@ -40,10 +50,18 @@
   <h1>دیپلویر edgetunnel</h1>
   <div class="sub">پروژه در Cloudflare Pages ساخته و منتشر می‌شود</div>
   <div class="card">
-    <label for="acc">آیدی اکانت کلادفلر</label>
+    <div class="lblrow"><label for="acc">آیدی اکانت کلادفلر</label><button class="help" data-pop="h-acc" aria-label="راهنمای آیدی اکانت">؟</button></div>
     <input id="acc" placeholder="2c7de098…" autocomplete="off" spellcheck="false">
-    <label for="tok">توکن API کلادفلر</label>
+    <div class="pop" id="h-acc">آیدی اکانت را از داشبورد کلادفلر بردارید: در <b>Workers &amp; Pages</b> (یا هر بخش دیگر) سمت راست صفحه، پایین، مقدار <b>Account ID</b> نمایش داده می‌شود. یا از آدرس داشبورد: <b>dash.cloudflare.com/&lt;Account ID&gt;/…</b></div>
+    <div class="lblrow"><label for="tok">توکن API کلادفلر</label><button class="help" data-pop="h-tok" aria-label="راهنمای ساخت توکن">؟</button></div>
     <input id="tok" type="password" placeholder="توکن API" autocomplete="off" spellcheck="false">
+    <div class="pop" id="h-tok"><b>ساخت توکن با دسترسی Pages:</b><ol>
+      <li>در داشبورد: <b>My Profile → API Tokens → Create Token</b></li>
+      <li><b>Create Custom Token</b> را بزنید</li>
+      <li>Permissions: <b>Account → Cloudflare Pages → Edit</b></li>
+      <li>و یک خط دیگر: <b>Account → Workers KV Storage → Edit</b></li>
+      <li>Account Resources: اکانت خودتان</li>
+      <li>Create را بزنید و توکن را کپی کنید (فقط یک بار نشان داده می‌شود)</li></ol></div>
     <label for="pw">رمز پنل (متغیر ADMIN)</label>
     <input id="pw" type="password" placeholder="رمز ورود پنل مدیریت" autocomplete="off">
     <button id="go">دیپلوی</button>
@@ -204,6 +222,7 @@ async function deploy() {
     else log('خطا: ' + e.message, 'err');
   } finally { btn.disabled = false; }
 }
+document.querySelectorAll('.help').forEach(b => b.addEventListener('click', () => { document.getElementById(b.dataset.pop).classList.toggle('open'); }));
 $('go').addEventListener('click', deploy);
 </script>
 </body>
